@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="pt-br">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Explorador de Cidades - IBGE</title>
+  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+</head>
+<body>
+  <header>
+    <h1>Explorador de Cidades</h1>
+    <p>Busque uma cidade (opcional UF) e veja evolução populacional e indicadores.</p>
+  </header>
+
+  <section class="search-box" style="gap:8px; flex-wrap: wrap;">
+    <button id="nav-home">Página Inicial</button>
+    <button id="nav-api-city">API /api/city</button>
+    <button id="nav-api-gdp">API /api/city/gdp</button>
+    <button id="nav-api-score">API /api/city/score</button>
+    <button id="nav-api-compare">API /api/cities/compare</button>
+    <button id="nav-api-nb-city">API /api/city/neighborhoods</button>
+    <button id="nav-api-nb-score">API /api/neighborhoods/score</button>
+    <button id="nav-api-insights">API /api/insights</button>
+    <button id="nav-api-nearby">API /api/city/nearby</button>
+  </section>
+
+  <section class="search-box">
+    <input id="city-input" type="text" placeholder="Ex.: Campinas" />
+    <input id="uf-input" type="text" placeholder="UF (opcional): SP" maxlength="2" />
+    <input id="years-input" type="text" placeholder="Período (ex.: 2010-2023 ou all)" value="2010-2023" />
+    <button id="search-btn">Buscar</button>
+  </section>
+
+  <section class="search-box">
+    <input id="cmp-city-a" type="text" placeholder="Cidade A: Fortaleza" />
+    <input id="cmp-uf-a" type="text" placeholder="UF: CE" maxlength="2" />
+    <input id="cmp-city-b" type="text" placeholder="Cidade B: São Paulo" />
+    <input id="cmp-uf-b" type="text" placeholder="UF: SP" maxlength="2" />
+    <button id="compare-btn">Comparar</button>
+  </section>
+
+  <section id="result" class="hidden">
+    <div class="summary">
+      <div><strong>Município IBGE:</strong> <span id="ibge-code">-</span></div>
+      <div><strong>Último ano:</strong> <span id="last-year">-</span></div>
+      <div><strong>População última medição:</strong> <span id="last-pop">-</span></div>
+      <div><strong>YoY último ano:</strong> <span id="last-yoy">-</span></div>
+      <div><strong>CAGR (~5 anos):</strong> <span id="cagr-5y">-</span></div>
+    </div>
+
+    <div class="chart-card">
+      <h3>Índice de Desenvolvimento (0-100)</h3>
+      <div class="summary">
+        <div><strong>Score:</strong> <span id="score-value">-</span></div>
+        <div><strong>População (peso normalizado):</strong> <span id="score-pop">-</span></div>
+        <div><strong>Renda/PIB per capita (peso normalizado):</strong> <span id="score-inc">-</span></div>
+      </div>
+      <canvas id="scoreBreakdownChart"></canvas>
+    </div>
+
+    <div class="chart-card">
+      <h3>População ao longo do tempo</h3>
+      <canvas id="popChart"></canvas>
+    </div>
+
+    <div class="chart-card">
+      <h3>Crescimento YoY</h3>
+      <canvas id="yoyChart"></canvas>
+    </div>
+
+    <div class="summary">
+      <div><strong>PIB per capita (último):</strong> <span id="gdp-pc-last">-</span></div>
+      <div><strong>PIB per capita YoY:</strong> <span id="gdp-pc-yoy">-</span></div>
+      <div><strong>PIB per capita CAGR (~5y):</strong> <span id="gdp-pc-cagr">-</span></div>
+      <div><strong>PIB total (último):</strong> <span id="gdp-total-last">-</span></div>
+    </div>
+
+    <div class="chart-card">
+      <h3>PIB total (R$ correntes)</h3>
+      <canvas id="gdpTotalChart"></canvas>
+    </div>
+
+    <div class="chart-card">
+      <h3>PIB per capita (R$ correntes)</h3>
+      <canvas id="gdpPcChart"></canvas>
+    </div>
+    <div class="chart-card">
+      <h3>Mapa do Município</h3>
+      <div id="city-map" style="width:100%; height:420px; border-radius:8px; border:1px solid #e2e8f0;"></div>
+    </div>
+    <div class="chart-card">
+      <h3>Insights</h3>
+      <div id="insights-box">
+        <ul id="insights-list" style="margin:0; padding-left:18px;"></ul>
+        <div id="insights-topn" style="margin-top:8px; font-size:0.95rem; color:#334155;"></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="nearby-result" class="hidden">
+    <div class="chart-card">
+      <h3>Cidades Vizinhas (por raio)</h3>
+      <div class="summary">
+        <div><strong>Centro:</strong> <span id="nearby-center">-</span></div>
+        <div><strong>Raio (km):</strong> <span id="nearby-radius">-</span></div>
+      </div>
+      <canvas id="nearbyChart"></canvas>
+      <div style="overflow-x:auto; margin-top:8px;">
+        <table id="nearby-table" style="width:100%; border-collapse: collapse;">
+          <thead>
+            <tr>
+              <th style="text-align:left; padding:6px; border-bottom:1px solid #e2e8f0;">Cidade</th>
+              <th style="text-align:left; padding:6px; border-bottom:1px solid #e2e8f0;">UF</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Distância (km)</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Score</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Pop (último)</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Pop YoY</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Pop CAGR</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">PIB pc (último)</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">PIB pc YoY</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">PIB pc CAGR</th>
+              <th style="text-align:left; padding:6px; border-bottom:1px solid #e2e8f0;">Fonte Renda</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="compare-result" class="hidden">
+    <div class="chart-card">
+      <h3>Comparativo de Potencial</h3>
+      <div class="summary">
+        <div><strong>Cidades:</strong> <span id="cmp-cities-label">-</span></div>
+      </div>
+      <div class="chart-card">
+        <canvas id="cmpChart"></canvas>
+      </div>
+      <div style="overflow-x:auto;">
+        <table id="cmp-table" style="width:100%; border-collapse: collapse;">
+          <thead>
+            <tr>
+              <th style="text-align:left; padding:6px; border-bottom:1px solid #e2e8f0;">Cidade</th>
+              <th style="text-align:left; padding:6px; border-bottom:1px solid #e2e8f0;">UF</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Score</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Peso População</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Peso Renda</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Pop YoY</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Pop CAGR</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Renda YoY</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Renda CAGR</th>
+              <th style="text-align:left; padding:6px; border-bottom:1px solid #e2e8f0;">Fonte Renda</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section class="search-box">
+    <button id="nb-btn">Listar Bairros (OSM) e Pontuação</button>
+  </section>
+
+  <section id="nb-result" class="hidden">
+    <div class="chart-card">
+      <h3>Bairros - Score de Acessos/Comércio/Serviços (OSM)</h3>
+      <canvas id="nbChart"></canvas>
+      <div style="overflow-x:auto; margin-top:8px;">
+        <table id="nb-table" style="width:100%; border-collapse: collapse;">
+          <thead>
+            <tr>
+              <th style="text-align:left; padding:6px; border-bottom:1px solid #e2e8f0;">Bairro</th>
+              <th style="text-align:right; padding:6px; border-bottom:1px solid #e2e8f0;">Score</th>
+              <th style="text-align:left; padding:6px; border-bottom:1px solid #e2e8f0;">Detalhe</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="chart-card">
+      <h3>Mapa dos Bairros</h3>
+      <div id="nb-map" style="width:100%; height:420px; border-radius:8px; border:1px solid #e2e8f0;"></div>
+    </div>
+  </section>
+
+  <section id="error" class="error hidden"></section>
+
+  <footer>
+    <small>Fonte: IBGE/SIDRA. MVP demo.</small>
+  </footer>
+
+  <script src="/static/main.js?v=7"></script>
+</body>
+</html>
